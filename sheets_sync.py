@@ -124,7 +124,7 @@ class SheetsSync:
     def __init__(self, credentials_path: str | None = None):
         self._creds_path = (
             credentials_path
-            or os.environ.get("GOOGLE_CREDENTIALS_JSON", "credentials.json")
+            or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "credentials.json")
         )
         self._gc = None  # lazy gspread client
 

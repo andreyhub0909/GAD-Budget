@@ -1,4 +1,5 @@
 import os
+from dotenv import load_dotenv
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
@@ -7,13 +8,15 @@ from flask import Flask, flash, jsonify, redirect, render_template, request, url
 from gad_store import BudgetStore, make_store
 from sheets_sync import SheetsSync
 
+load_dotenv()
+
 
 APP_NAME = "GAD Budget Monitoring"
 DB_FILENAME = "gad_budget.db"
 
 # Path to your Google service-account credentials JSON.
-# Override with the GOOGLE_CREDENTIALS_JSON environment variable.
-CREDENTIALS_FILE = os.environ.get("GOOGLE_CREDENTIALS_JSON", "credentials.json")
+# Loaded from GOOGLE_APPLICATION_CREDENTIALS in .env
+CREDENTIALS_FILE = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "credentials.json")
 
 
 def create_app() -> Flask:
@@ -376,7 +379,7 @@ def get_sync(app: Flask) -> SheetsSync | None:
     sync: SheetsSync = app.extensions.get("sheets_sync")
     if sync is None:
         return None
-    creds = os.environ.get("GOOGLE_CREDENTIALS_JSON", "credentials.json")
+    creds = CREDENTIALS_FILE
     if not os.path.exists(creds):
         return None
     return sync
