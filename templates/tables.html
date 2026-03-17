@@ -2,19 +2,19 @@
 {% set title = "Tables • " ~ app_name %}
 
 {% macro money(v) -%}
-  {{ "{:,.2f}".format(v or 0) }}
+{{ "{:,.2f}".format(v or 0) }}
 {%- endmacro %}
 
 {% macro status_badge(s) %}
-  {% if s == "Completed" %}
-    <span class="badge badge-completed">{{ s }}</span>
-  {% elif s == "Ongoing" %}
-    <span class="badge badge-ongoing">{{ s }}</span>
-  {% elif s == "Pending" %}
-    <span class="badge badge-pending">{{ s }}</span>
-  {% else %}
-    <span class="badge badge-default">{{ s }}</span>
-  {% endif %}
+{% if s == "Completed" %}
+<span class="badge badge-completed">{{ s }}</span>
+{% elif s == "Ongoing" %}
+<span class="badge badge-ongoing">{{ s }}</span>
+{% elif s == "Pending" %}
+<span class="badge badge-pending">{{ s }}</span>
+{% else %}
+<span class="badge badge-default">{{ s }}</span>
+{% endif %}
 {% endmacro %}
 
 {% block content %}
@@ -23,7 +23,7 @@
 <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-3">
   <div>
     <h1 class="h3 fw-bold mb-1"><i class="bi bi-journal-text me-2 text-primary"></i>Budget monitoring records</h1>
-    <div class="text-muted small">GAD Budget Monitoring 2026 — Full Ledger View</div>
+    <div class="text-muted small">GAD Budget Monitoring</div>
   </div>
   <div class="d-flex gap-2 flex-wrap">
     <a class="btn btn-outline-secondary btn-sm d-flex align-items-center gap-2" href="{{ url_for('dashboard') }}">
@@ -44,7 +44,7 @@
         <select class="form-select border-0 bg-light rounded-3" name="office">
           <option value="">All Offices</option>
           {% for v in distinct["office"] %}
-            <option value="{{ v }}" {{ "selected" if filters["office"] == v else "" }}>{{ v }}</option>
+          <option value="{{ v }}" {{ "selected" if filters["office"]==v else "" }}>{{ v }}</option>
           {% endfor %}
         </select>
       </div>
@@ -53,7 +53,7 @@
         <select class="form-select border-0 bg-light rounded-3" name="status">
           <option value="">All Statuses</option>
           {% for v in distinct["status"] %}
-            <option value="{{ v }}" {{ "selected" if filters["status"] == v else "" }}>{{ v }}</option>
+          <option value="{{ v }}" {{ "selected" if filters["status"]==v else "" }}>{{ v }}</option>
           {% endfor %}
         </select>
       </div>
@@ -61,7 +61,8 @@
         <label class="metric-label mb-2 d-block">Search particulars</label>
         <div class="input-group">
           <span class="input-group-text border-0 bg-light rounded-start-3"><i class="bi bi-search"></i></span>
-          <input class="form-control border-0 bg-light rounded-end-3" name="q" value="{{ filters['q'] }}" placeholder="Search Particulars, Payee, Description…" />
+          <input class="form-control border-0 bg-light rounded-end-3" name="q" value="{{ filters['q'] }}"
+            placeholder="Search Particulars, Payee, Description…" />
         </div>
       </div>
       <div class="col-12 col-md-3 d-flex gap-2">
@@ -75,7 +76,7 @@
 <!-- Table Sheet -->
 <div class="sheet-wrapper">
   <div class="sheet-toolbar">
-    <span class="sheet-title">GAD Budget Monitoring — Ledger</span>
+    <span class="sheet-title">GAD Budget Monitoring</span>
     <span class="count-pill">{{ items|length }} record(s)</span>
   </div>
   <div class="sheet-scroll">
@@ -114,49 +115,55 @@
       </thead>
       <tbody>
         {% if items %}
-          {% for r in items %}
-          <tr>
-            <td class="td-no">{{ r["no"] or loop.index }}</td>
-            <td class="td-center" style="white-space:nowrap;">{{ r["date"] or "—" }}</td>
-            <td><span class="badge badge-default">{{ r["office"] }}</span></td>
-            <td class="td-center">{{ status_badge(r["status"]) }}</td>
-            <td><span class="cell-wrap" title="{{ r['particulars'] }}">{{ r["particulars"] or "—" }}</span></td>
-            <td><span class="cell-wrap" title="{{ r['pow_title'] }}">{{ r["pow_title"] or "—" }}</span></td>
-            <td class="td-center" style="white-space:nowrap;">{{ r["pow_date_of_activity"] or "—" }}</td>
-            <td class="td-num" style="font-size:0.7rem;">₱ {{ money(r["ppa_allotted_budget"]) }}</td>
-            <td style="font-size:0.68rem; white-space:nowrap;">{{ r["reference_code"] or "—" }}</td>
-            <td class="td-num">₱ {{ money(r["ppa_allotted_budget"]) }}</td>
-            <td><span class="cell-wrap" title="{{ r['ppa_description'] }}">{{ r["ppa_description"] or "—" }}</span></td>
-            <td><span class="cell-wrap" title="{{ r['accounts'] }}">{{ r["accounts"] or "—" }}</span></td>
-            <td class="td-center" style="font-size:0.68rem; white-space:nowrap;">{{ r["account_code"] or "—" }}</td>
-            <td class="td-num">₱ {{ money(r["proposed_budget"]) }}</td>
-            <td class="td-num" style="color:#833c00; font-weight:600;">₱ {{ money(r["actual_obligation"]) }}</td>
-            <td><span class="cell-wrap" title="{{ r['payee'] }}">{{ r["payee"] or "—" }}</span></td>
-            <td class="td-center">{{ r["caf"] or "—" }}</td>
-            <td class="td-center" style="font-size:0.7rem;">{{ r["obligation_number"] or "—" }}</td>
-            <td class="td-center"><span class="badge badge-default" style="background:#f0f4ff;">{{ r["venue_food_honorarium"] or "—" }}</span></td>
-            <td class="td-num" style="color:#1e7e34; font-weight:600;">₱ {{ money(r["actual_remaining_budget"]) }}</td>
-            <td style="font-size:0.7rem; color:#6b7280;"><span class="cell-wrap" title="{{ r['remarks'] }}">{{ r["remarks"] or "—" }}</span></td>
-            <td class="td-center" style="white-space:nowrap;">
-              <div class="d-inline-flex gap-1">
-                <a class="btn-act btn-edit" href="{{ url_for('edit_budget', item_id=r['id']) }}">✏ Edit</a>
-                <form method="post" action="{{ url_for('delete_budget', item_id=r['id']) }}" onsubmit="return confirm('Delete this record?');">
-                  <button class="btn-act btn-del" type="submit">🗑</button>
-                </form>
-              </div>
-            </td>
-          </tr>
-          {% endfor %}
+        {% for r in items %}
+        <tr>
+          <td class="td-no">{{ r["no"] or loop.index }}</td>
+          <td class="td-center" style="white-space:nowrap;">{{ r["date"] or "—" }}</td>
+          <td><span class="badge badge-default">{{ r["office"] }}</span></td>
+          <td class="td-center">{{ status_badge(r["status"]) }}</td>
+          <td><span class="cell-wrap" title="{{ r['particulars'] }}">{{ r["particulars"] or "—" }}</span></td>
+          <td><span class="cell-wrap" title="{{ r['pow_title'] }}">{{ r["pow_title"] or "—" }}</span></td>
+          <td class="td-center" style="white-space:nowrap;">{{ r["pow_date_of_activity"] or "—" }}</td>
+          <td class="td-num" style="font-size:0.7rem;">₱ {{ money(r["ppa_allotted_budget"]) }}</td>
+          <td style="font-size:0.68rem; white-space:nowrap;">{{ r["reference_code"] or "—" }}</td>
+          <td class="td-num">₱ {{ money(r["ppa_allotted_budget"]) }}</td>
+          <td><span class="cell-wrap" title="{{ r['ppa_description'] }}">{{ r["ppa_description"] or "—" }}</span></td>
+          <td><span class="cell-wrap" title="{{ r['accounts'] }}">{{ r["accounts"] or "—" }}</span></td>
+          <td class="td-center" style="font-size:0.68rem; white-space:nowrap;">{{ r["account_code"] or "—" }}</td>
+          <td class="td-num">₱ {{ money(r["proposed_budget"]) }}</td>
+          <td class="td-num" style="color:#833c00; font-weight:600;">₱ {{ money(r["actual_obligation"]) }}</td>
+          <td><span class="cell-wrap" title="{{ r['payee'] }}">{{ r["payee"] or "—" }}</span></td>
+          <td class="td-center">{{ r["caf"] or "—" }}</td>
+          <td class="td-center" style="font-size:0.7rem;">{{ r["obligation_number"] or "—" }}</td>
+          <td class="td-center"><span class="badge badge-default" style="background:#f0f4ff;">{{
+              r["venue_food_honorarium"] or "—" }}</span></td>
+          <td class="td-num" style="color:#1e7e34; font-weight:600;">₱ {{ money(r["actual_remaining_budget"]) }}</td>
+          <td style="font-size:0.7rem; color:#6b7280;"><span class="cell-wrap" title="{{ r['remarks'] }}">{{
+              r["remarks"] or "—" }}</span></td>
+          <td class="td-center" style="white-space:nowrap;">
+            <div class="d-inline-flex gap-1">
+              <a class="btn-act btn-edit" href="{{ url_for('edit_budget', item_id=r['id']) }}">✏ Edit</a>
+              <form method="post" action="{{ url_for('delete_budget', item_id=r['id']) }}"
+                onsubmit="return confirm('Delete this record?');">
+                <button class="btn-act btn-del" type="submit">🗑</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
         {% else %}
-          <tr>
-            <td colspan="22">
-              <div class="empty-state">
-                <svg width="48" height="48" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 17v-2a4 4 0 018 0v2M9 7h6M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
-                <div class="fw-semibold">No matching records found.</div>
-                <div style="font-size:.8rem;">Try clearing the filters or adding a new record.</div>
-              </div>
-            </td>
-          </tr>
+        <tr>
+          <td colspan="22">
+            <div class="empty-state">
+              <svg width="48" height="48" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                  d="M9 17v-2a4 4 0 018 0v2M9 7h6M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+              </svg>
+              <div class="fw-semibold">No matching records found.</div>
+              <div style="font-size:.8rem;">Try clearing the filters or adding a new record.</div>
+            </div>
+          </td>
+        </tr>
         {% endif %}
       </tbody>
     </table>
@@ -216,7 +223,8 @@
             </div>
             <div class="col-12 col-md-4">
               <label class="form-label small">REFERENCE CODE</label>
-              <input class="form-control form-control-sm" name="reference_code" placeholder="1000-001-3-9-99-001-001-001-001">
+              <input class="form-control form-control-sm" name="reference_code"
+                placeholder="1000-001-3-9-99-001-001-001-001">
             </div>
           </div>
 
@@ -225,11 +233,13 @@
           <div class="row g-2 mb-3">
             <div class="col-12 col-md-3">
               <label class="form-label small">PPA ALLOTTED BUDGET</label>
-              <input class="form-control form-control-sm" name="ppa_allotted_budget" placeholder="7769794.00" inputmode="decimal">
+              <input class="form-control form-control-sm" name="ppa_allotted_budget" placeholder="7769794.00"
+                inputmode="decimal">
             </div>
             <div class="col-12 col-md-5">
               <label class="form-label small">PPA DESCRIPTION</label>
-              <input class="form-control form-control-sm" name="ppa_description" placeholder="Provision of Permanent...">
+              <input class="form-control form-control-sm" name="ppa_description"
+                placeholder="Provision of Permanent...">
             </div>
             <div class="col-12 col-md-3">
               <label class="form-label small">ACCOUNTS (OBJECT OF EXPENDITURE)</label>
@@ -250,7 +260,8 @@
             </div>
             <div class="col-6 col-md-2">
               <label class="form-label small">ACTUAL OBLIGATION</label>
-              <input class="form-control form-control-sm" name="actual_obligation" placeholder="87592.00" inputmode="decimal">
+              <input class="form-control form-control-sm" name="actual_obligation" placeholder="87592.00"
+                inputmode="decimal">
             </div>
             <div class="col-12 col-md-3">
               <label class="form-label small">PAYEE</label>
@@ -275,7 +286,8 @@
           <div class="row g-2">
             <div class="col-6 col-md-3">
               <label class="form-label small">ACTUAL REMAINING BUDGET</label>
-              <input class="form-control form-control-sm" name="actual_remaining_budget" placeholder="6899501.24" inputmode="decimal">
+              <input class="form-control form-control-sm" name="actual_remaining_budget" placeholder="6899501.24"
+                inputmode="decimal">
             </div>
             <div class="col-12 col-md-9">
               <label class="form-label small">REMARKS</label>
@@ -292,4 +304,7 @@
   </div>
 </div>
 
+{% block scripts %}
+<script src="{{ url_for('static', filename='table_formulas.js') }}"></script>
 {% endblock %}
+{% endblock %}

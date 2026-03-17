@@ -166,4 +166,8 @@
   </div>
 </div>
 
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='table_formulas.js') }}"></script>
+{% endblock %}
 {% endblock %}

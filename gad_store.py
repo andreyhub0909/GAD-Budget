@@ -52,14 +52,30 @@ class BudgetStore:
     def dashboard(self) -> dict[str, Any]:
         raise NotImplementedError
 
-    # --- NEW ---
-    def get_summary(self) -> dict[str, Any]:
+    # --- NEW (LBP2) ---
+    def get_expenditure(self, item_id: int) -> BudgetRow | None:
         raise NotImplementedError
 
-    def list_expenditures(self) -> list[BudgetRow]:
+    def add_expenditure(self, row: BudgetRow) -> int:
         raise NotImplementedError
 
-    def list_aip_programs(self) -> list[BudgetRow]:
+    def update_expenditure(self, item_id: int, row: BudgetRow) -> None:
+        raise NotImplementedError
+
+    def delete_expenditure(self, item_id: int) -> None:
+        raise NotImplementedError
+
+    # --- NEW (LBP4) ---
+    def get_aip_program(self, item_id: int) -> BudgetRow | None:
+        raise NotImplementedError
+
+    def add_aip_program(self, row: BudgetRow) -> int:
+        raise NotImplementedError
+
+    def update_aip_program(self, item_id: int, row: BudgetRow) -> None:
+        raise NotImplementedError
+
+    def delete_aip_program(self, item_id: int) -> None:
         raise NotImplementedError
 
 
@@ -344,7 +360,7 @@ class SQLiteStore(BudgetStore):
                     row.get("payee"), row.get("caf"),
                     row.get("obligation_number"),
                     row.get("venue_food_honorarium"),
-                    _safe_float(row.get("actual_remaining_budget")),
+                    _safe_float(row.get("ppa_allotted_budget")) - _safe_float(row.get("actual_obligation")), # CALCULATED
                     row.get("remarks"),
                     _iso_now(),
                 ],
@@ -380,7 +396,7 @@ class SQLiteStore(BudgetStore):
                     row.get("payee"), row.get("caf"),
                     row.get("obligation_number"),
                     row.get("venue_food_honorarium"),
-                    _safe_float(row.get("actual_remaining_budget")),
+                    _safe_float(row.get("ppa_allotted_budget")) - _safe_float(row.get("actual_obligation")), # CALCULATED
                     row.get("remarks"),
                     item_id,
                 ],
@@ -479,6 +495,63 @@ class SQLiteStore(BudgetStore):
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def get_expenditure(self, item_id: int) -> BudgetRow | None:
+        with self._connect() as db:
+            cur = db.execute("SELECT * FROM expenditures WHERE id = ?", [item_id])
+            r = cur.fetchone()
+            return dict(r) if r else None
+
+    def add_expenditure(self, row: BudgetRow) -> int:
+        with self._connect() as db:
+            allotted = _safe_float(row.get("allotted_budget"))
+            obligated = _safe_float(row.get("actual_obligated"))
+            earnmarked = _safe_float(row.get("earnmarked"))
+            expenses = obligated + earnmarked
+            balance = allotted - expenses
+            
+            cur = db.execute(
+                """
+                INSERT INTO expenditures (
+                  no, object_name, account_code, allotted_budget,
+                  earnmarked, actual_obligated, expenses_total, balance_budget
+                ) VALUES (?,?,?,?,?,?,?,?)
+                """,
+                [
+                    row.get("no"), row.get("object_name"), row.get("account_code"),
+                    allotted, earnmarked, obligated, expenses, balance
+                ]
+            )
+            db.commit()
+            return cur.lastrowid # type: ignore
+
+    def update_expenditure(self, item_id: int, row: BudgetRow) -> None:
+        with self._connect() as db:
+            allotted = _safe_float(row.get("allotted_budget"))
+            obligated = _safe_float(row.get("actual_obligated"))
+            earnmarked = _safe_float(row.get("earnmarked"))
+            expenses = obligated + earnmarked
+            balance = allotted - expenses
+
+            db.execute(
+                """
+                UPDATE expenditures SET
+                  no=?, object_name=?, account_code=?, allotted_budget=?,
+                  earnmarked=?, actual_obligated=?, expenses_total=?, balance_budget=?
+                WHERE id=?
+                """,
+                [
+                    row.get("no"), row.get("object_name"), row.get("account_code"),
+                    allotted, earnmarked, obligated, expenses, balance,
+                    item_id
+                ]
+            )
+            db.commit()
+
+    def delete_expenditure(self, item_id: int) -> None:
+        with self._connect() as db:
+            db.execute("DELETE FROM expenditures WHERE id = ?", [item_id])
+            db.commit()
+
     # ─────────────────────────────────────
     # AIP PROGRAMS (LBP4-AIP-Obligated)
     # ─────────────────────────────────────
@@ -492,6 +565,77 @@ class SQLiteStore(BudgetStore):
                 """
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def get_aip_program(self, item_id: int) -> BudgetRow | None:
+        with self._connect() as db:
+            cur = db.execute("SELECT * FROM aip_programs WHERE id = ?", [item_id])
+            r = cur.fetchone()
+            return dict(r) if r else None
+
+    def add_aip_program(self, row: BudgetRow) -> int:
+        with self._connect() as db:
+            ps = _safe_float(row.get("ps_budget"))
+            mooe = _safe_float(row.get("mooe_budget"))
+            co = _safe_float(row.get("co_budget"))
+            total = ps + mooe + co
+            earn = _safe_float(row.get("earnmarked"))
+            obl = _safe_float(row.get("obligated"))
+            exp = earn + obl
+            bal = total - exp
+            util = (exp / total) if total > 0 else 0
+            
+            cur = db.execute(
+                """
+                INSERT INTO aip_programs (
+                  ref_code, office, description, ps_budget, mooe_budget, co_budget,
+                  total_budget, earnmarked, obligated, expenses, balance,
+                  status, utilization_pct, quarterly_schedule, is_header
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """,
+                [
+                    row.get("ref_code"), row.get("office"), row.get("description"),
+                    ps, mooe, co, total, earn, obl, exp, bal,
+                    row.get("status"), util, row.get("quarterly_schedule"),
+                    int(row.get("is_header", 0))
+                ]
+            )
+            db.commit()
+            return cur.lastrowid # type: ignore
+
+    def update_aip_program(self, item_id: int, row: BudgetRow) -> None:
+        with self._connect() as db:
+            ps = _safe_float(row.get("ps_budget"))
+            mooe = _safe_float(row.get("mooe_budget"))
+            co = _safe_float(row.get("co_budget"))
+            total = ps + mooe + co
+            earn = _safe_float(row.get("earnmarked"))
+            obl = _safe_float(row.get("obligated"))
+            exp = earn + obl
+            bal = total - exp
+            util = (exp / total) if total > 0 else 0
+
+            db.execute(
+                """
+                UPDATE aip_programs SET
+                  ref_code=?, office=?, description=?, ps_budget=?, mooe_budget=?, co_budget=?,
+                  total_budget=?, earnmarked=?, obligated=?, expenses=?, balance=?,
+                  status=?, utilization_pct=?, quarterly_schedule=?, is_header=?
+                WHERE id=?
+                """,
+                [
+                    row.get("ref_code"), row.get("office"), row.get("description"),
+                    ps, mooe, co, total, earn, obl, exp, bal,
+                    row.get("status"), util, row.get("quarterly_schedule"),
+                    int(row.get("is_header", 0)),
+                    item_id
+                ]
+            )
+            db.commit()
+
+    def delete_aip_program(self, item_id: int) -> None:
+        with self._connect() as db:
+            db.execute("DELETE FROM aip_programs WHERE id = ?", [item_id])
+            db.commit()
 
 
 def make_store(sqlite_db_path: str) -> BudgetStore:

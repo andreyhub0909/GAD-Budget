@@ -48,7 +48,7 @@ SCOPES = [
 ]
 
 # Sheet tab names — adjust if yours differ
-TAB_MONITORING  = "LBP1"
+TAB_MONITORING  = "MONITORING"
 TAB_SUMMARY     = "SUMMARY"
 TAB_LBP2        = "LBP2-Accounts"
 TAB_LBP4        = "LBP4-AIP-Obligated"
@@ -56,6 +56,7 @@ TAB_LBP4        = "LBP4-AIP-Obligated"
 # Column header row in the Monitoring sheet (1-indexed row number in the sheet)
 MONITORING_HEADER_ROW = 1
 
+# Columns expected in the Monitoring tab (must match sheet order exactly)
 # Columns expected in the Monitoring tab (must match sheet order exactly)
 MONITORING_COLS = [
     "no", "date", "office", "status", "particulars",
@@ -70,6 +71,19 @@ MONITORING_COLS = [
 
 MONITORING_HEADER = [c.upper().replace("_", " ") for c in MONITORING_COLS]
 
+# LBP2 - Expenditures
+LBP2_COLS = [
+    "no", "object_name", "account_code", "allotted_budget",
+    "earnmarked", "actual_obligated", "expenses_total", "balance_budget"
+]
+
+# LBP4 - AIP Programs
+LBP4_COLS = [
+    "ref_code", "office", "description", "ps_budget", "mooe_budget", "co_budget",
+    "total_budget", "earnmarked", "obligated", "expenses", "balance",
+    "status", "utilization_pct", "quarterly_schedule"
+]
+
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -78,11 +92,16 @@ def _safe_float(v: Any) -> float:
         return 0.0
     if isinstance(v, (int, float)):
         return float(v)
-    s = str(v).strip().replace(",", "").replace("₱", "").replace("-", "0")
+    s = str(v).strip()
+    is_pct = "%" in s
+    s = s.replace(",", "").replace("₱", "").replace("%", "").replace("-", "0")
     if not s or s in ("-", "—"):
         return 0.0
     try:
-        return float(s)
+        val = float(s)
+        if is_pct:
+            return val / 100.0
+        return val
     except ValueError:
         return 0.0
 
@@ -406,35 +425,44 @@ class SheetsSync:
     def pull_summary(self, db_path: str) -> dict[str, Any]:
         ws = self._worksheet(TAB_SUMMARY)
         rows = ws.get_all_values()
+        
+        grand = {
+            "total_gad_threshold": 0.0, "total_obligated": 0.0,
+            "total_earnmarked": 0.0, "total_expenses": 0.0,
+            "utilization_pct": 0.0, "ps_expenses": 0.0,
+            "ps_balance": 0.0, "mooe_expenses": 0.0,
+            "mooe_balance": 0.0, "co_expenses": 0.0, "co_balance": 0.0
+        }
+        
+        # Parse grand totals from Row 4 (index 3 in gspread)
+        if len(rows) > 3:
+            r3 = rows[3]
+            grand["total_gad_threshold"] = _safe_float(r3[0] if len(r3) > 0 else 0)
+            grand["total_obligated"]     = _safe_float(r3[2] if len(r3) > 2 else 0)
+            grand["total_earnmarked"]    = _safe_float(r3[3] if len(r3) > 3 else 0)
+            grand["total_expenses"]      = _safe_float(r3[4] if len(r3) > 4 else 0)
+            grand["utilization_pct"]     = _safe_float(r3[6] if len(r3) > 6 else 0)
 
-        grand = {}
+        # Category breakdowns from Row 6 (index 5 in gspread)
+        if len(rows) > 5:
+            r5 = rows[5]
+            grand["ps_expenses"]   = _safe_float(r5[0] if len(r5) > 0 else 0)
+            grand["ps_balance"]    = _safe_float(r5[2] if len(r5) > 2 else 0)
+            grand["mooe_expenses"] = _safe_float(r5[3] if len(r5) > 3 else 0)
+            grand["mooe_balance"]  = _safe_float(r5[4] if len(r5) > 4 else 0)
+            grand["co_expenses"]   = _safe_float(r5[5] if len(r5) > 5 else 0)
+            grand["co_balance"]    = _safe_float(r5[6] if len(r5) > 6 else 0)
+
         offices = []
-
-        # Parse grand totals from rows 2-5 (0-indexed: rows[1]-rows[4])
-        # Structure mirrors sheet_analysis.txt
-        if len(rows) > 2:
-            r2 = rows[2]  # numeric grand-total row
-            grand["total_gad_threshold"] = _safe_float(r2[0] if r2 else 0)
-            grand["total_obligated"]     = _safe_float(r2[2] if len(r2) > 2 else 0)
-            grand["total_earnmarked"]    = _safe_float(r2[3] if len(r2) > 3 else 0)
-            grand["total_expenses"]      = _safe_float(r2[4] if len(r2) > 4 else 0)
-            grand["utilization_pct"]     = _safe_float(r2[6] if len(r2) > 6 else 0)
-
-        if len(rows) > 4:
-            r4 = rows[4]  # PS/MOOE/CO breakdown
-            grand["ps_expenses"]   = _safe_float(r4[0] if r4 else 0)
-            grand["ps_balance"]    = _safe_float(r4[2] if len(r4) > 2 else 0)
-            grand["mooe_expenses"] = _safe_float(r4[3] if len(r4) > 3 else 0)
-            grand["mooe_balance"]  = _safe_float(r4[4] if len(r4) > 4 else 0)
-            grand["co_expenses"]   = _safe_float(r4[5] if len(r4) > 5 else 0)
-            grand["co_balance"]    = _safe_float(r4[6] if len(r4) > 6 else 0)
-
-        # Office rows start at row index 6 (row 7 in sheet)
-        for r in rows[6:]:
-            if not r or not r[0] or r[0].strip() in ("", "ANCHORED\nOFFICES", "ANCHORED OFFICES"):
+        # Table data starts at Row 8 (index 7 in gspread)
+        for r in rows[7:]:
+            if not r or not r[0] or r[0].strip() == "": continue
+            name = r[0].strip()
+            if "OFFICE" in name.upper() or "TOTAL" in name.upper() or "ANCHORED" in name.upper(): 
                 continue
+            
             offices.append({
-                "office":           r[0].strip(),
+                "office":           name,
                 "budget_threshold": _safe_float(r[1] if len(r) > 1 else 0),
                 "obligated":        _safe_float(r[2] if len(r) > 2 else 0),
                 "earnmarked":       _safe_float(r[3] if len(r) > 3 else 0),
@@ -457,17 +485,12 @@ class SheetsSync:
                 ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 [
-                    grand.get("total_gad_threshold", 0),
-                    grand.get("total_obligated", 0),
-                    grand.get("total_earnmarked", 0),
-                    grand.get("total_expenses", 0),
-                    grand.get("utilization_pct", 0),
-                    grand.get("ps_expenses", 0),
-                    grand.get("ps_balance", 0),
-                    grand.get("mooe_expenses", 0),
-                    grand.get("mooe_balance", 0),
-                    grand.get("co_expenses", 0),
-                    grand.get("co_balance", 0),
+                    grand["total_gad_threshold"], grand["total_obligated"],
+                    grand["total_earnmarked"], grand["total_expenses"],
+                    grand["utilization_pct"], grand["ps_expenses"],
+                    grand["ps_balance"], grand["mooe_expenses"],
+                    grand["mooe_balance"], grand["co_expenses"],
+                    grand["co_balance"]
                 ],
             )
 
@@ -491,7 +514,7 @@ class SheetsSync:
             )
             db.commit()
 
-        return {"offices": len(offices), "grand_updated": bool(grand)}
+        return {"grand": grand, "offices": offices}
 
     # ── LBP2-Accounts (read Sheets → SQLite) ──────────────────────────────────
 
@@ -649,6 +672,76 @@ class SheetsSync:
             db.commit()
 
         return {"rows": len(records)}
+
+    # ── Push methods for LBP2 and LBP4 ────────────────────────────────────────
+
+    def push_expenditure_row(self, db_path: str, item_id: int) -> bool:
+        with _connect(db_path) as db:
+            row = db.execute("SELECT * FROM expenditures WHERE id=?", [item_id]).fetchone()
+            if not row: return False
+            row = dict(row)
+        try:
+            ws = self._worksheet(TAB_LBP2)
+            all_vals = ws.get_all_values()
+            # Find row by Object Name + Account Code
+            for i, srow in enumerate(all_vals, start=1):
+                if len(srow) > 1 and srow[1].strip() == row["object_name"]:
+                    new_row = [str(row.get(c) or "") for c in LBP2_COLS]
+                    ws.update(f"A{i}:H{i}", [new_row], value_input_option="USER_ENTERED")
+                    return True
+            # Append if not found
+            ws.append_rows([[str(row.get(c) or "") for c in LBP2_COLS]], value_input_option="USER_ENTERED")
+            return True
+        except Exception as exc:
+            logger.warning("push_expenditure_row failed: %s", exc)
+            return False
+
+    def push_aip_program_row(self, db_path: str, item_id: int) -> bool:
+        with _connect(db_path) as db:
+            row = db.execute("SELECT * FROM aip_programs WHERE id=?", [item_id]).fetchone()
+            if not row: return False
+            row = dict(row)
+        try:
+            ws = self._worksheet(TAB_LBP4)
+            all_vals = ws.get_all_values()
+            # Find row by Description
+            for i, srow in enumerate(all_vals, start=1):
+                if len(srow) > 2 and srow[2].strip() == row["description"]:
+                    new_row = [str(row.get(c) or "") for c in LBP4_COLS]
+                    ws.update(f"A{i}:N{i}", [new_row], value_input_option="USER_ENTERED")
+                    return True
+            # Append
+            ws.append_rows([[str(row.get(c) or "") for c in LBP4_COLS]], value_input_option="USER_ENTERED")
+            return True
+        except Exception as exc:
+            logger.warning("push_aip_program_row failed: %s", exc)
+            return False
+
+    def delete_expenditure_row(self, object_name: str) -> bool:
+        if not object_name: return False
+        try:
+            ws = self._worksheet(TAB_LBP2)
+            all_vals = ws.get_all_values()
+            for i, srow in enumerate(all_vals, start=1):
+                if len(srow) > 1 and srow[1].strip() == object_name.strip():
+                    ws.delete_rows(i)
+                    return True
+        except Exception as exc:
+            logger.warning("delete_expenditure_row failed: %s", exc)
+        return False
+
+    def delete_aip_program_row(self, description: str) -> bool:
+        if not description: return False
+        try:
+            ws = self._worksheet(TAB_LBP4)
+            all_vals = ws.get_all_values()
+            for i, srow in enumerate(all_vals, start=1):
+                if len(srow) > 2 and srow[2].strip() == description.strip():
+                    ws.delete_rows(i)
+                    return True
+        except Exception as exc:
+            logger.warning("delete_aip_program_row failed: %s", exc)
+        return False
 
     # ── Internal helpers ──────────────────────────────────────────────────────
 

@@ -35,7 +35,10 @@
     <a class="btn btn-outline-secondary btn-sm d-flex align-items-center gap-2" href="{{ url_for('dashboard') }}">
       <i class="bi bi-arrow-left"></i> Dashboard
     </a>
-    <a class="btn btn-primary btn-sm d-flex align-items-center gap-2" href="{{ url_for('summary') }}">
+    <button class="btn btn-primary btn-sm d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#addAipModal">
+      <i class="bi bi-plus-lg"></i> Add record
+    </button>
+    <a class="btn btn-outline-primary btn-sm d-flex align-items-center gap-2" href="{{ url_for('summary') }}">
       <i class="bi bi-file-earmark-bar-graph"></i> View summary
     </a>
   </div>
@@ -53,6 +56,7 @@
     <span class="aip-info-pill">Total Budget: ₱ {{ money(data_rows|sum(attribute='total_budget')) }}</span>
     <span class="aip-info-pill">Obligated: ₱ {{ money(data_rows|sum(attribute='obligated')) }}</span>
     <span class="aip-info-pill">Balance: ₱ {{ money(data_rows|sum(attribute='balance')) }}</span>
+    <script src="{{ url_for('static', filename='table_formulas.js') }}"></script>
   </div>
 
   <div class="aip-scroll">
@@ -71,8 +75,9 @@
           <th class="grp-result">Expenses</th>
           <th class="grp-result">Balance</th>
           <th>Status</th>
-          <th>Utilization</th>
-          <th>Schedule</th>
+          <th class="td-center">Utilization</th>
+          <th class="td-center">Schedule</th>
+          <th>Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -113,21 +118,125 @@
                   <div>{{ pct(r["utilization_pct"]) }}</div>
                   {% set pct_val = (r["utilization_pct"] or 0) * 100 %}
                   <div class="aip-progress">
-                    <div class="fill {% if pct_val == 0 %}fill-red{% elif pct_val < 30 %}fill-orange{% else %}fill-green{% endif %}"
-                         style="width: {{ [pct_val, 100]|min }}%"></div>
+                    {% set fill_w = [pct_val, 100]|min %}
+                    <div class="fill {% if pct_val < 20 %}fill-low{% elif pct_val < 50 %}fill-mid{% else %}fill-high{% endif %}"
+                         style="width:{{ fill_w }}%;"></div>
                   </div>
                 </td>
                 <td class="td-center" style="font-size:0.72rem; white-space:nowrap;">{{ r["quarterly_schedule"] or "—" }}</td>
+                <td class="td-center">
+                  <div class="d-inline-flex gap-1">
+                    <a class="btn-act btn-edit" href="{{ url_for('edit_aip_program', item_id=r['id']) }}">✏ Edit</a>
+                    <form method="post" action="{{ url_for('delete_aip_program', item_id=r['id']) }}" onsubmit="return confirm('Delete this program?');">
+                      <button class="btn-act btn-del" type="submit">🗑</button>
+                    </form>
+                  </div>
+                </td>
               </tr>
             {% endif %}
           {% endfor %}
         {% else %}
           <tr>
-            <td colspan="14" class="text-center text-muted py-5">No AIP program records found.</td>
+            <td colspan="15" class="text-center text-muted py-5">No AIP program records found.</td>
           </tr>
         {% endif %}
       </tbody>
     </table>
+  </div>
+</div>
+
+<!-- ── Add AIP Program Modal ── -->
+<div class="modal fade" id="addAipModal" tabindex="-1" aria-labelledby="addAipModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header modal-header-custom" style="background:#1f3864; color:white;">
+        <h5 class="modal-title" id="addAipModalLabel">➕ Add AIP Program (LBP4)</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <form id="addAipForm" method="post" action="{{ url_for('add_aip_program') }}">
+          <div class="row g-3">
+            <div class="col-md-2">
+              <label class="form-label small">Ref. Code</label>
+              <input class="form-control form-control-sm" name="ref_code" placeholder="1000-001-3-9-99-001">
+            </div>
+            <div class="col-md-2">
+              <label class="form-label small">Office</label>
+              <input class="form-control form-control-sm" name="office" placeholder="MGAD">
+            </div>
+            <div class="col-md-8">
+              <label class="form-label small">Description / PPA <span class="text-danger">*</span></label>
+              <input class="form-control form-control-sm" name="description" placeholder="Program Description" required>
+            </div>
+            
+            <div class="col-md-3">
+              <label class="form-label small">PS Budget</label>
+              <input class="form-control form-control-sm" name="ps_budget" placeholder="0.00" inputmode="decimal">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small">MOOE Budget</label>
+              <input class="form-control form-control-sm" name="mooe_budget" placeholder="0.00" inputmode="decimal">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small">CO Budget</label>
+              <input class="form-control form-control-sm" name="co_budget" placeholder="0.00" inputmode="decimal">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small">Earnmarked</label>
+              <input class="form-control form-control-sm" name="earnmarked" placeholder="0.00" inputmode="decimal">
+            </div>
+            
+            <div class="col-md-4">
+              <label class="form-label small">Obligated</label>
+              <input class="form-control form-control-sm" name="obligated" placeholder="0.00" inputmode="decimal">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small">Status</label>
+              <select class="form-select form-select-sm" name="status">
+                <option>Under Utilized</option>
+                <option>Unspent Funds</option>
+                <option>Fully Utilized</option>
+                <option>Pending</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small">Quarterly Schedule</label>
+              <input class="form-control form-control-sm" name="quarterly_schedule" placeholder="1Q - 4Q">
+            </div>
+
+            <div class="col-md-3">
+              <label class="form-label small text-primary fw-bold">Computed Total</label>
+              <input class="form-control form-control-sm bg-light" name="total_budget" readonly placeholder="0.00">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small text-info fw-bold">Computed Expenses</label>
+              <input class="form-control form-control-sm bg-light" name="expenses" readonly placeholder="0.00">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small text-success fw-bold">Computed Balance</label>
+              <input class="form-control form-control-sm bg-light" name="balance" readonly placeholder="0.00">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small text-warning fw-bold">Utilization %</label>
+              <input class="form-control form-control-sm bg-light" name="utilization_pct" readonly placeholder="0.00">
+            </div>
+
+            <div class="col-12">
+               <div class="form-check">
+                 <input class="form-check-input" type="checkbox" name="is_header" id="isHeaderCheck">
+                 <label class="form-check-label small" for="isHeaderCheck">
+                   Treat as Section Header (Gray bar)
+                 </label>
+               </div>
+            </div>
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" form="addAipForm" class="btn btn-primary btn-sm">Save Program</button>
+      </div>
+    </div>
   </div>
 </div>
 

@@ -217,6 +217,142 @@ def create_app() -> Flask:
             items=items,
         )
 
+    # --- Expenditures CRUD ---
+    @app.post("/expenditures/add")
+    def add_expenditure():
+        data = parse_expenditure_form(request.form)
+        if not data["ok"]:
+            flash(data["error"], "danger")
+            return redirect(url_for("expenditures"))
+        s = get_store(app)
+        new_id = s.add_expenditure(data)
+        
+        # Push to Google Sheets
+        sync = get_sync(app)
+        if sync and new_id:
+            try:
+                sync.push_expenditure_row(app.config["DATABASE"], new_id)
+            except Exception as exc:
+                flash(f"Expenditure added but Sheets sync failed: {exc}", "warning")
+
+        flash("Expenditure added.", "success")
+        return redirect(url_for("expenditures"))
+
+    @app.get("/expenditures/<int:item_id>/edit")
+    def edit_expenditure(item_id: int):
+        s = get_store(app)
+        row = s.get_expenditure(item_id)
+        if not row:
+            flash("Not found.", "warning")
+            return redirect(url_for("expenditures"))
+        return render_template("edit_expenditure.html", app_name=APP_NAME, item=row)
+
+    @app.post("/expenditures/<int:item_id>/edit")
+    def edit_expenditure_post(item_id: int):
+        data = parse_expenditure_form(request.form)
+        if not data["ok"]:
+            flash(data["error"], "danger")
+            return redirect(url_for("edit_expenditure", item_id=item_id))
+        s = get_store(app)
+        s.update_expenditure(item_id, data)
+
+        # Push to Google Sheets
+        sync = get_sync(app)
+        if sync:
+            try:
+                sync.push_expenditure_row(app.config["DATABASE"], item_id)
+            except Exception as exc:
+                flash(f"Expenditure updated but Sheets sync failed: {exc}", "warning")
+
+        flash("Expenditure updated.", "success")
+        return redirect(url_for("expenditures"))
+
+    @app.post("/expenditures/<int:item_id>/delete")
+    def delete_expenditure(item_id: int):
+        s = get_store(app)
+        row = s.get_expenditure(item_id)
+        obj_name = (row or {}).get("object_name", "")
+        s.delete_expenditure(item_id)
+        
+        # Remove from Sheets
+        sync = get_sync(app)
+        if sync and obj_name:
+            try:
+                sync.delete_expenditure_row(obj_name)
+            except Exception as exc:
+                flash(f"Expenditure deleted locally but Sheets sync failed: {exc}", "warning")
+
+        flash("Expenditure deleted.", "success")
+        return redirect(url_for("expenditures"))
+
+    # --- AIP Programs CRUD ---
+    @app.post("/aip-programs/add")
+    def add_aip_program():
+        data = parse_aip_form(request.form)
+        if not data["ok"]:
+            flash(data["error"], "danger")
+            return redirect(url_for("aip_programs"))
+        s = get_store(app)
+        new_id = s.add_aip_program(data)
+
+        # Push to Google Sheets
+        sync = get_sync(app)
+        if sync and new_id:
+            try:
+                sync.push_aip_program_row(app.config["DATABASE"], new_id)
+            except Exception as exc:
+                flash(f"AIP Program added but Sheets sync failed: {exc}", "warning")
+
+        flash("AIP Program added.", "success")
+        return redirect(url_for("aip_programs"))
+
+    @app.get("/aip-programs/<int:item_id>/edit")
+    def edit_aip_program(item_id: int):
+        s = get_store(app)
+        row = s.get_aip_program(item_id)
+        if not row:
+            flash("Not found.", "warning")
+            return redirect(url_for("aip_programs"))
+        return render_template("edit_aip_program.html", app_name=APP_NAME, item=row)
+
+    @app.post("/aip-programs/<int:item_id>/edit")
+    def edit_aip_program_post(item_id: int):
+        data = parse_aip_form(request.form)
+        if not data["ok"]:
+            flash(data["error"], "danger")
+            return redirect(url_for("edit_aip_program", item_id=item_id))
+        s = get_store(app)
+        s.update_aip_program(item_id, data)
+
+        # Push to Google Sheets
+        sync = get_sync(app)
+        if sync:
+            try:
+                sync.push_aip_program_row(app.config["DATABASE"], item_id)
+            except Exception as exc:
+                flash(f"AIP Program updated but Sheets sync failed: {exc}", "warning")
+
+        flash("AIP Program updated.", "success")
+        return redirect(url_for("aip_programs"))
+
+    @app.post("/aip-programs/<int:item_id>/delete")
+    def delete_aip_program(item_id: int):
+        s = get_store(app)
+        row = s.get_aip_program(item_id)
+        desc = (row or {}).get("description", "")
+        s.delete_aip_program(item_id)
+
+        # Remove from Sheets
+        sync = get_sync(app)
+        if sync and desc:
+            try:
+                sync.delete_aip_program_row(desc)
+            except Exception as exc:
+                flash(f"AIP Program deleted locally but Sheets sync failed: {exc}", "warning")
+
+        flash("AIP Program deleted.", "success")
+        return redirect(url_for("aip_programs"))
+
     @app.get("/api/dashboard/summary")
     def api_dashboard_summary():
         s = get_store(app)
@@ -283,6 +419,57 @@ def parse_budget_form(form) -> dict:
         "venue_food_honorarium": (form.get("venue_food_honorarium") or "").strip(),
         "actual_remaining_budget": float(actual_remaining_budget),
         "remarks": (form.get("remarks") or "").strip(),
+    }
+
+
+def parse_expenditure_form(form) -> dict:
+    obj_name = (form.get("object_name") or "").strip()
+    if not obj_name:
+        return {"ok": False, "error": "Object name is required."}
+    try:
+        allotted = to_money(form.get("allotted_budget"))
+        earnmarked = to_money(form.get("earnmarked"))
+        obligated = to_money(form.get("actual_obligated"))
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+
+    return {
+        "ok": True,
+        "no": (form.get("no") or "").strip(),
+        "object_name": obj_name,
+        "account_code": (form.get("account_code") or "").strip(),
+        "allotted_budget": float(allotted),
+        "earnmarked": float(earnmarked),
+        "actual_obligated": float(obligated),
+    }
+
+
+def parse_aip_form(form) -> dict:
+    desc = (form.get("description") or "").strip()
+    if not desc:
+        return {"ok": False, "error": "Description is required."}
+    try:
+        ps = to_money(form.get("ps_budget"))
+        mooe = to_money(form.get("mooe_budget"))
+        co = to_money(form.get("co_budget"))
+        earn = to_money(form.get("earnmarked"))
+        obl = to_money(form.get("obligated"))
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+
+    return {
+        "ok": True,
+        "ref_code": (form.get("ref_code") or "").strip(),
+        "office": (form.get("office") or "").strip(),
+        "description": desc,
+        "ps_budget": float(ps),
+        "mooe_budget": float(mooe),
+        "co_budget": float(co),
+        "earnmarked": float(earn),
+        "obligated": float(obl),
+        "status": (form.get("status") or "").strip(),
+        "quarterly_schedule": (form.get("quarterly_schedule") or "").strip(),
+        "is_header": 1 if form.get("is_header") == "on" else 0,
     }
 
 

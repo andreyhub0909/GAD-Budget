@@ -638,4 +638,7 @@ h1, h2, h3, h4, .gad-header-lg, .welcome-title, .metric-value {
 .aip-full { background: #d1fae5; color: #065f46; }
 .aip-default { background: #f1f5f9; color: #475569; }
 
-
+/* Shared Progress Fill Gradients */
+.fill-low  { background: linear-gradient(90deg, #f87171, #fbbf24); }
+.fill-mid  { background: linear-gradient(90deg, #fbbf24, #34d399); }
+.fill-high { background: linear-gradient(90deg, #34d399, #22c55e); }

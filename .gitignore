@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 gad_budget.db
 *.log
+credentials.json

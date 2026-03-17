@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% set title = "Edit AIP Program • " ~ app_name %}
+
+{% block content %}
+
+<!-- Page Header -->
+<div class="d-flex align-items-center justify-content-between mb-4">
+  <div>
+    <h1 class="h3 fw-bold mb-1"><i class="bi bi-pencil-square me-2 text-primary"></i>Edit AIP Program</h1>
+    <div class="text-muted small">Update Program/Project/Activity (LBP4)</div>
+  </div>
+  <a class="btn btn-outline-secondary btn-sm d-flex align-items-center gap-2" href="{{ url_for('aip_programs') }}">
+    <i class="bi bi-arrow-left"></i> Back to list
+  </a>
+</div>
+
+<div class="card shadow-sm border-0 rounded-4 overflow-hidden">
+  <div class="card-header bg-white py-3 border-bottom">
+    <h5 class="card-title mb-0 fw-bold text-primary">Program Details</h5>
+  </div>
+  <div class="card-body p-4">
+    <form method="post">
+      <div class="row g-3">
+        <div class="col-md-3">
+          <label class="form-label fw-semibold small">Ref. Code</label>
+          <input class="form-control" name="ref_code" value="{{ item['ref_code'] or '' }}">
+        </div>
+        <div class="col-md-3">
+          <label class="form-label fw-semibold small">Office</label>
+          <input class="form-control" name="office" value="{{ item['office'] or '' }}">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label fw-semibold small">Description / PPA <span class="text-danger">*</span></label>
+          <input class="form-control" name="description" value="{{ item['description'] }}" required>
+        </div>
+        
+        <div class="col-md-3">
+          <label class="form-label fw-semibold small">PS Budget</label>
+          <div class="input-group">
+            <span class="input-group-text bg-light border-end-0">₱</span>
+            <input class="form-control border-start-0" name="ps_budget" value="{{ item['ps_budget'] }}" inputmode="decimal">
+          </div>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label fw-semibold small">MOOE Budget</label>
+          <div class="input-group">
+            <span class="input-group-text bg-light border-end-0">₱</span>
+            <input class="form-control border-start-0" name="mooe_budget" value="{{ item['mooe_budget'] }}" inputmode="decimal">
+          </div>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label fw-semibold small">CO Budget</label>
+          <div class="input-group">
+            <span class="input-group-text bg-light border-end-0">₱</span>
+            <input class="form-control border-start-0" name="co_budget" value="{{ item['co_budget'] }}" inputmode="decimal">
+          </div>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label fw-semibold small">Earnmarked</label>
+          <div class="input-group">
+            <span class="input-group-text bg-light border-end-0">₱</span>
+            <input class="form-control border-start-0" name="earnmarked" value="{{ item['earnmarked'] }}" inputmode="decimal">
+          </div>
+        </div>
+        
+        <div class="col-md-3">
+          <label class="form-label fw-semibold small">Obligated</label>
+          <div class="input-group">
+            <span class="input-group-text bg-light border-end-0">₱</span>
+            <input class="form-control border-start-0" name="obligated" value="{{ item['obligated'] }}" inputmode="decimal">
+          </div>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label fw-semibold small">Status</label>
+          <select class="form-select" name="status">
+            <option {{ 'selected' if item['status'] == 'Under Utilized' else '' }}>Under Utilized</option>
+            <option {{ 'selected' if item['status'] == 'Unspent Funds' else '' }}>Unspent Funds</option>
+            <option {{ 'selected' if item['status'] == 'Fully Utilized' else '' }}>Fully Utilized</option>
+            <option {{ 'selected' if item['status'] == 'Pending' else '' }}>Pending</option>
+          </select>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label fw-semibold small">Quarterly Schedule</label>
+          <input class="form-control" name="quarterly_schedule" value="{{ item['quarterly_schedule'] or '' }}">
+        </div>
+        <div class="col-md-2 d-flex align-items-end">
+           <div class="form-check mb-2">
+             <input class="form-check-input" type="checkbox" name="is_header" id="isHeaderCheck" {{ 'checked' if item['is_header'] else '' }}>
+             <label class="form-check-label small" for="isHeaderCheck">
+               Header Row
+             </label>
+           </div>
+        </div>
+
+        <div class="col-12 mt-4 pt-3 border-top d-flex justify-content-end gap-2">
+          <a class="btn btn-light" href="{{ url_for('aip_programs') }}">Cancel</a>
+          <button class="btn btn-primary px-4" type="submit">Update Program</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='table_formulas.js') }}"></script>
+{% endblock %}
+{% endblock %}
