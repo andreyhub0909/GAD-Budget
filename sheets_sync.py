@@ -358,12 +358,45 @@ class SheetsSync:
 
         pushed = 0
         if rows_to_push:
+            protected_cols = self._get_protected_columns(TAB_MONITORING)
+            
+            # Find exact first empty row index
+            target_row_idx = None
+            try:
+                # Need header_row_idx and col_map to safely find empty bounds.
+                # However, this method already has all_values and col_map loaded from earlier
+                off_idx = col_map.get("office", 0)
+                part_idx = col_map.get("particulars", 0)
+                for i, srow in enumerate(data_rows, start=header_row_idx + 2):
+                    c_off = srow[off_idx].strip() if off_idx < len(srow) else ""
+                    c_part = srow[part_idx].strip() if part_idx < len(srow) else ""
+                    if not c_off and not c_part:
+                        target_row_idx = i
+                        break
+            except Exception:
+                pass
+
+            if target_row_idx is None:
+                target_row_idx = len(all_values) + 1
+
             new_sheet_rows = [
                 [str(r.get(col) or "") for col in MONITORING_COLS]
                 for r in rows_to_push
             ]
+            import gspread
+            cells_to_update = []
+            for r_idx, r in enumerate(rows_to_push):
+                curr_row = target_row_idx + r_idx
+                for col_name in MONITORING_COLS:
+                    col_idx = col_map.get(col_name)
+                    if col_idx is not None and col_idx not in protected_cols:
+                        val = str(r.get(col_name) or "")
+                        cells_to_update.append(
+                            gspread.Cell(row=curr_row, col=col_idx + 1, value=val)
+                        )
             try:
-                ws.append_rows(new_sheet_rows, value_input_option="USER_ENTERED")
+                if cells_to_update:
+                    ws.update_cells(cells_to_update, value_input_option="USER_ENTERED")
                 pushed = len(rows_to_push)
             except Exception as exc:
                 logger.warning("Failed to push rows to sheet (might be protected): %s", exc)
@@ -388,6 +421,10 @@ class SheetsSync:
         try:
             ws = self._worksheet(TAB_MONITORING)
             all_values = ws.get_all_values()
+            
+            # Dynamically identify protected columns to bypass them
+            protected_cols = self._get_protected_columns(TAB_MONITORING)
+
             header_row_idx, col_map = self._find_monitoring_header(all_values)
 
             if header_row_idx is None:
@@ -396,39 +433,65 @@ class SheetsSync:
                 header_row_idx, col_map = self._find_monitoring_header(all_values)
 
             obl_no = (row.get("obligation_number") or "").strip()
+            row_no = (row.get("no") or "").strip()
 
-            # Try to find and update existing sheet row
-            if obl_no and header_row_idx is not None:
-                obl_col_idx = col_map.get("obligation_number")
-                if obl_col_idx is not None:
-                    for i, srow in enumerate(all_values[header_row_idx + 1:], start=header_row_idx + 2):
-                        if len(srow) > obl_col_idx and srow[obl_col_idx].strip() == obl_no:
-                            # Update entire row in place
-                            new_row = [str(row.get(col) or "") for col in MONITORING_COLS]
-                            col_letter_start = "A"
-                            col_letter_end = chr(ord("A") + len(MONITORING_COLS) - 1)
-                            ws.update(
-                                f"{col_letter_start}{i}:{col_letter_end}{i}",
-                                [new_row],
-                                value_input_option="USER_ENTERED",
-                            )
-                            return True
+            no_col_idx = col_map.get("no")
+            obl_col_idx = col_map.get("obligation_number")
+            target_row_idx = None
 
-            # Not found in sheet — append
-            new_row = [str(row.get(col) or "") for col in MONITORING_COLS]
-            ws.append_rows([new_row], value_input_option="USER_ENTERED")
+            # 1. Try to find by Sequence 'no'
+            if row_no and no_col_idx is not None:
+                for i, srow in enumerate(all_values[header_row_idx + 1:], start=header_row_idx + 2):
+                    if len(srow) > no_col_idx and srow[no_col_idx].strip() == row_no:
+                        target_row_idx = i
+                        break
+
+            # 2. Try to find by obligation_number if 'no' didn't match and obl_no exists
+            if target_row_idx is None and obl_no and obl_col_idx is not None:
+                for i, srow in enumerate(all_values[header_row_idx + 1:], start=header_row_idx + 2):
+                    if len(srow) > obl_col_idx and srow[obl_col_idx].strip() == obl_no:
+                        target_row_idx = i
+                        break
+
+            # 3. If new row, find the exact next empty slot instead of appending blindly 
+            # (which might fail if the sheet has 1000 padded rows with formulas)
+            if target_row_idx is None:
+                off_idx = col_map.get("office", 0)
+                part_idx = col_map.get("particulars", 0)
+                for i, srow in enumerate(all_values[header_row_idx + 1:], start=header_row_idx + 2):
+                    c_off = srow[off_idx].strip() if off_idx < len(srow) else ""
+                    c_part = srow[part_idx].strip() if part_idx < len(srow) else ""
+                    if not c_off and not c_part:
+                        target_row_idx = i
+                        break
+                
+                if target_row_idx is None:
+                    target_row_idx = len(all_values) + 1
+
+            import gspread
+            cells_to_update = []
+            for col_name in MONITORING_COLS:
+                col_idx = col_map.get(col_name)
+                if col_idx is not None and col_idx not in protected_cols:
+                    val = str(row.get(col_name) or "")
+                    cells_to_update.append(
+                        gspread.Cell(row=target_row_idx, col=col_idx + 1, value=val)
+                    )
+
+            if cells_to_update:
+                ws.update_cells(cells_to_update, value_input_option="USER_ENTERED")
             return True
 
         except Exception as exc:
             logger.warning("push_budget_row failed: %s", exc)
             return False
 
-    def delete_budget_row(self, db_path: str, obligation_number: str) -> bool:
+    def delete_budget_row(self, db_path: str, row_no: str, obligation_number: str) -> bool:
         """
-        Remove the matching row from the Monitoring sheet by obligation_number.
+        Remove the matching row from the Monitoring sheet by sequence number or obligation_number.
         Returns True on success.
         """
-        if not obligation_number:
+        if not row_no and not obligation_number:
             return False
         try:
             ws = self._worksheet(TAB_MONITORING)
@@ -437,14 +500,21 @@ class SheetsSync:
             if header_row_idx is None:
                 return False
 
+            no_col_idx = col_map.get("no")
             obl_col_idx = col_map.get("obligation_number")
-            if obl_col_idx is None:
-                return False
 
-            for i, srow in enumerate(all_values[header_row_idx + 1:], start=header_row_idx + 2):
-                if len(srow) > obl_col_idx and srow[obl_col_idx].strip() == obligation_number.strip():
-                    ws.delete_rows(i)
-                    return True
+            if row_no and no_col_idx is not None:
+                for i, srow in enumerate(all_values[header_row_idx + 1:], start=header_row_idx + 2):
+                    if len(srow) > no_col_idx and srow[no_col_idx].strip() == str(row_no).strip():
+                        ws.delete_rows(i)
+                        return True
+
+            if obligation_number and obl_col_idx is not None:
+                for i, srow in enumerate(all_values[header_row_idx + 1:], start=header_row_idx + 2):
+                    if len(srow) > obl_col_idx and srow[obl_col_idx].strip() == obligation_number.strip():
+                        ws.delete_rows(i)
+                        return True
+                        
         except Exception as exc:
             logger.warning("delete_budget_row failed: %s", exc)
         return False
@@ -773,6 +843,23 @@ class SheetsSync:
         return False
 
     # ── Internal helpers ──────────────────────────────────────────────────────
+
+    def _get_protected_columns(self, tab_title: str) -> set[int]:
+        """Fetch indices of fully protected columns for a given tab."""
+        protected_cols = set()
+        try:
+            meta = self._spreadsheet().fetch_sheet_metadata()
+            for sheet in meta.get("sheets", []):
+                if sheet.get("properties", {}).get("title") == tab_title:
+                    for pr in sheet.get("protectedRanges", []):
+                        rng = pr.get("range", {})
+                        sc = rng.get("startColumnIndex", 0)
+                        ec = rng.get("endColumnIndex", 0)
+                        for c in range(sc, ec):
+                            protected_cols.add(c)
+        except Exception as exc:
+            logger.warning("Could not fetch protected columns: %s", exc)
+        return protected_cols
 
     def _find_monitoring_header(
         self, all_values: list[list[str]]

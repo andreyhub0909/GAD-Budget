@@ -157,13 +157,14 @@ def create_app() -> Flask:
         s = get_store(app)
         row = s.get_item(item_id)
         obl_no = (row or {}).get("obligation_number", "")
+        row_no = (row or {}).get("no", "")
         s.delete_item(item_id)
 
         # Remove row from Google Sheets
         sync = get_sync(app)
-        if sync and obl_no:
+        if sync and (obl_no or row_no):
             try:
-                sync.delete_budget_row(app.config["DATABASE"], obl_no)
+                sync.delete_budget_row(app.config["DATABASE"], row_no, obl_no)
             except Exception as exc:
                 flash(f"Record deleted locally but Sheets sync failed: {exc}", "warning")
 
