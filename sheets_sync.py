@@ -358,45 +358,12 @@ class SheetsSync:
 
         pushed = 0
         if rows_to_push:
-            protected_cols = self._get_protected_columns(TAB_MONITORING)
-            
-            # Find exact first empty row index
-            target_row_idx = None
-            try:
-                # Need header_row_idx and col_map to safely find empty bounds.
-                # However, this method already has all_values and col_map loaded from earlier
-                off_idx = col_map.get("office", 0)
-                part_idx = col_map.get("particulars", 0)
-                for i, srow in enumerate(data_rows, start=header_row_idx + 2):
-                    c_off = srow[off_idx].strip() if off_idx < len(srow) else ""
-                    c_part = srow[part_idx].strip() if part_idx < len(srow) else ""
-                    if not c_off and not c_part:
-                        target_row_idx = i
-                        break
-            except Exception:
-                pass
-
-            if target_row_idx is None:
-                target_row_idx = len(all_values) + 1
-
             new_sheet_rows = [
                 [str(r.get(col) or "") for col in MONITORING_COLS]
                 for r in rows_to_push
             ]
-            import gspread
-            cells_to_update = []
-            for r_idx, r in enumerate(rows_to_push):
-                curr_row = target_row_idx + r_idx
-                for col_name in MONITORING_COLS:
-                    col_idx = col_map.get(col_name)
-                    if col_idx is not None and col_idx not in protected_cols:
-                        val = str(r.get(col_name) or "")
-                        cells_to_update.append(
-                            gspread.Cell(row=curr_row, col=col_idx + 1, value=val)
-                        )
             try:
-                if cells_to_update:
-                    ws.update_cells(cells_to_update, value_input_option="USER_ENTERED")
+                ws.append_rows(new_sheet_rows, value_input_option="USER_ENTERED")
                 pushed = len(rows_to_push)
             except Exception as exc:
                 logger.warning("Failed to push rows to sheet (might be protected): %s", exc)
@@ -421,10 +388,6 @@ class SheetsSync:
         try:
             ws = self._worksheet(TAB_MONITORING)
             all_values = ws.get_all_values()
-            
-            # Dynamically identify protected columns to bypass them
-            protected_cols = self._get_protected_columns(TAB_MONITORING)
-
             header_row_idx, col_map = self._find_monitoring_header(all_values)
 
             if header_row_idx is None:
@@ -453,34 +416,22 @@ class SheetsSync:
                         target_row_idx = i
                         break
 
-            # 3. If new row, find the exact next empty slot instead of appending blindly 
-            # (which might fail if the sheet has 1000 padded rows with formulas)
-            if target_row_idx is None:
-                off_idx = col_map.get("office", 0)
-                part_idx = col_map.get("particulars", 0)
-                for i, srow in enumerate(all_values[header_row_idx + 1:], start=header_row_idx + 2):
-                    c_off = srow[off_idx].strip() if off_idx < len(srow) else ""
-                    c_part = srow[part_idx].strip() if part_idx < len(srow) else ""
-                    if not c_off and not c_part:
-                        target_row_idx = i
-                        break
-                
-                if target_row_idx is None:
-                    target_row_idx = len(all_values) + 1
-
-            import gspread
-            cells_to_update = []
-            for col_name in MONITORING_COLS:
-                col_idx = col_map.get(col_name)
-                if col_idx is not None and col_idx not in protected_cols:
-                    val = str(row.get(col_name) or "")
-                    cells_to_update.append(
-                        gspread.Cell(row=target_row_idx, col=col_idx + 1, value=val)
-                    )
-
-            if cells_to_update:
-                ws.update_cells(cells_to_update, value_input_option="USER_ENTERED")
-            return True
+            # Update or Insert
+            new_row = [str(row.get(col) or "") for col in MONITORING_COLS]
+            if target_row_idx is not None:
+                col_letter_start = "A"
+                # Support up to Z (MONITORING_COLS has 20 columns, so T)
+                col_letter_end = chr(ord("A") + len(MONITORING_COLS) - 1)
+                ws.update(
+                    f"{col_letter_start}{target_row_idx}:{col_letter_end}{target_row_idx}",
+                    [new_row],
+                    value_input_option="USER_ENTERED",
+                )
+                return True
+            else:
+                # Not found in sheet — append (might throw Protected API error if appending to protected rows)
+                ws.append_rows([new_row], value_input_option="USER_ENTERED")
+                return True
 
         except Exception as exc:
             logger.warning("push_budget_row failed: %s", exc)
@@ -843,23 +794,6 @@ class SheetsSync:
         return False
 
     # ── Internal helpers ──────────────────────────────────────────────────────
-
-    def _get_protected_columns(self, tab_title: str) -> set[int]:
-        """Fetch indices of fully protected columns for a given tab."""
-        protected_cols = set()
-        try:
-            meta = self._spreadsheet().fetch_sheet_metadata()
-            for sheet in meta.get("sheets", []):
-                if sheet.get("properties", {}).get("title") == tab_title:
-                    for pr in sheet.get("protectedRanges", []):
-                        rng = pr.get("range", {})
-                        sc = rng.get("startColumnIndex", 0)
-                        ec = rng.get("endColumnIndex", 0)
-                        for c in range(sc, ec):
-                            protected_cols.add(c)
-        except Exception as exc:
-            logger.warning("Could not fetch protected columns: %s", exc)
-        return protected_cols
 
     def _find_monitoring_header(
         self, all_values: list[list[str]]
