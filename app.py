@@ -4,6 +4,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
+from flask_apscheduler import APScheduler
 
 from gad_store import BudgetStore, make_store
 from sheets_sync import SheetsSync
@@ -28,7 +29,29 @@ def create_app() -> Flask:
     app.extensions["budget_store"] = store
 
     # Google Sheets sync helper (credentials loaded lazily on first use)
-    app.extensions["sheets_sync"] = SheetsSync(CREDENTIALS_FILE)
+    sync = SheetsSync(CREDENTIALS_FILE)
+    app.extensions["sheets_sync"] = sync
+
+    # --- Background Scheduler for 5-minute Auto-Sync ---
+    scheduler = APScheduler()
+    app.config["SCHEDULER_API_ENABLED"] = False # We don't need the API
+    scheduler.init_app(app)
+
+    @scheduler.task("interval", id="do_full_sync", minutes=5, misfire_grace_time=900)
+    def scheduled_sync():
+        with app.app_context():
+            print(f"[{datetime.now()}] Starting background sync...")
+            try:
+                # Use a fresh sync instance if needed or the extension one
+                res = sync.full_sync(app.config["DATABASE"])
+                if res["ok"]:
+                    print(f"[{datetime.now()}] Background sync complete.")
+                else:
+                    print(f"[{datetime.now()}] Background sync failed: {res.get('error')}")
+            except Exception as e:
+                print(f"[{datetime.now()}] Background sync error: {e}")
+
+    scheduler.start()
 
     @app.get("/")
     def welcome():
