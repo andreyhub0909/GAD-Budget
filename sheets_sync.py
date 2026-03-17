@@ -221,32 +221,86 @@ class SheetsSync:
 
         data_rows = all_values[header_row_idx + 1:]  # rows after header
 
-        # Build set of obligation numbers already in sheet (used as natural key)
+        # Build set of identifiers already in sheet to avoid pushing them back
         sheet_obligation_numbers: set[str] = set()
+        sheet_composite_keys: set[tuple[str, str, str, str]] = set()
+        
         obl_idx = col_map.get("obligation_number")
-
         pulled = 0
         now = _iso_now()
 
         with _connect(db_path) as db:
             for raw in data_rows:
                 row = self._map_monitoring_row(raw, col_map)
-                if not row.get("office"):
-                    continue  # skip blank rows
-
+                
                 obl_no = (row.get("obligation_number") or "").strip()
-                if obl_idx is not None and obl_no:
+                row_no = (row.get("no") or "").strip()
+                row_date = (row.get("date") or "").strip()
+                row_office = (row.get("office") or "").strip()
+                row_parts = (row.get("particulars") or "").strip()
+
+                # Track keys to prevent re-pushing
+                if obl_no and obl_no != "-":
                     sheet_obligation_numbers.add(obl_no)
+                sheet_composite_keys.add((row_no, row_date, row_office, row_parts))
 
-                # Upsert by obligation_number (if present) else by no+date+office
-                existing = None
-                if obl_no:
+                # Robust row validation: Row must have at least Office AND (Particulars OR Date)
+                if not row_office or (not row_parts and not row_date):
+                    continue
+
+                # Upsert strategy:
+                # 1. By sequence number 'no' (if present)
+                # 2. IF 'no' is missing, fallback to unique obligation_number or composite key
+                existing_id = None
+                
+                if row_no:
+                    # Match by No + Office + Particulars
                     cur = db.execute(
-                        "SELECT id FROM budgets WHERE obligation_number = ?", [obl_no]
+                        "SELECT id FROM budgets WHERE no = ? AND office = ? AND particulars = ?", 
+                        [row_no, row_office, row_parts]
                     )
-                    existing = cur.fetchone()
+                    res = cur.fetchone()
+                    if res: existing_id = res["id"]
+                else:
+                    # Only if 'no' is missing do we use these fallbacks
+                    if obl_no and obl_no != "-":
+                        cur = db.execute(
+                            "SELECT id FROM budgets WHERE obligation_number = ?", [obl_no]
+                        )
+                        results = cur.fetchall()
+                        if len(results) == 1:
+                            existing_id = results[0]["id"]
 
-                if existing:
+                    if not existing_id:
+                        cur = db.execute(
+                            """
+                            SELECT id FROM budgets 
+                            WHERE date = ? AND office = ? AND particulars = ?
+                            """,
+                            [row_date, row_office, row_parts]
+                        )
+                        res = cur.fetchone()
+                        if res: existing_id = res["id"]
+                
+                # ... existing params and insert/update logic ...
+
+                params = [
+                    row_no, row_date, row_office,
+                    row.get("status", "Planned"), row_parts,
+                    row.get("pow_title"), row.get("pow_date_of_activity"),
+                    row.get("reference_code"),
+                    _safe_float(row.get("ppa_allotted_budget")),
+                    row.get("ppa_description"),
+                    row.get("accounts"), row.get("account_code"),
+                    _safe_float(row.get("proposed_budget")),
+                    _safe_float(row.get("actual_obligation")),
+                    row.get("payee"), row.get("caf"), obl_no,
+                    row.get("venue_food_honorarium"),
+                    _safe_float(row.get("actual_remaining_budget")),
+                    row.get("remarks")
+                ]
+
+                if existing_id:
                     db.execute(
                         """
                         UPDATE budgets SET
@@ -260,22 +314,7 @@ class SheetsSync:
                           remarks=?
                         WHERE id=?
                         """,
-                        [
-                            row.get("no"), row.get("date"), row.get("office"),
-                            row.get("status", "Planned"), row.get("particulars"),
-                            row.get("pow_title"), row.get("pow_date_of_activity"),
-                            row.get("reference_code"),
-                            _safe_float(row.get("ppa_allotted_budget")),
-                            row.get("ppa_description"),
-                            row.get("accounts"), row.get("account_code"),
-                            _safe_float(row.get("proposed_budget")),
-                            _safe_float(row.get("actual_obligation")),
-                            row.get("payee"), row.get("caf"), obl_no,
-                            row.get("venue_food_honorarium"),
-                            _safe_float(row.get("actual_remaining_budget")),
-                            row.get("remarks"),
-                            existing["id"],
-                        ],
+                        params + [existing_id]
                     )
                 else:
                     db.execute(
@@ -291,44 +330,31 @@ class SheetsSync:
                           remarks, created_at
                         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                         """,
-                        [
-                            row.get("no"), row.get("date"), row.get("office"),
-                            row.get("status", "Planned"), row.get("particulars"),
-                            row.get("pow_title"), row.get("pow_date_of_activity"),
-                            row.get("reference_code"),
-                            _safe_float(row.get("ppa_allotted_budget")),
-                            row.get("ppa_description"),
-                            row.get("accounts"), row.get("account_code"),
-                            _safe_float(row.get("proposed_budget")),
-                            _safe_float(row.get("actual_obligation")),
-                            row.get("payee"), row.get("caf"), obl_no,
-                            row.get("venue_food_honorarium"),
-                            _safe_float(row.get("actual_remaining_budget")),
-                            row.get("remarks"),
-                            now,
-                        ],
+                        params + [now]
                     )
                     pulled += 1
 
             db.commit()
 
-            # Push local rows whose obligation_number is not yet in Sheets
-            local_rows = [
-                dict(r)
-                for r in db.execute(
-                    """
-                    SELECT * FROM budgets
-                    WHERE obligation_number IS NOT NULL
-                      AND obligation_number != ''
-                    ORDER BY id ASC
-                    """
-                ).fetchall()
-            ]
+            # Push local rows whose key is not yet in Sheets
+            local_rows = [dict(r) for r in db.execute("SELECT * FROM budgets").fetchall()]
 
-        rows_to_push = [
-            r for r in local_rows
-            if (r.get("obligation_number") or "").strip() not in sheet_obligation_numbers
-        ]
+        rows_to_push = []
+        for r in local_rows:
+            onum = (r.get("obligation_number") or "").strip()
+            if onum and onum != "-" and onum in sheet_obligation_numbers:
+                continue
+            
+            comp = (
+                (r.get("no") or "").strip(),
+                (r.get("date") or "").strip(),
+                (r.get("office") or "").strip(),
+                (r.get("particulars") or "").strip()
+            )
+            if comp in sheet_composite_keys:
+                continue
+            
+            rows_to_push.append(r)
 
         pushed = 0
         if rows_to_push:
@@ -336,8 +362,11 @@ class SheetsSync:
                 [str(r.get(col) or "") for col in MONITORING_COLS]
                 for r in rows_to_push
             ]
-            ws.append_rows(new_sheet_rows, value_input_option="USER_ENTERED")
-            pushed = len(rows_to_push)
+            try:
+                ws.append_rows(new_sheet_rows, value_input_option="USER_ENTERED")
+                pushed = len(rows_to_push)
+            except Exception as exc:
+                logger.warning("Failed to push rows to sheet (might be protected): %s", exc)
 
         return {"pulled": pulled, "pushed": pushed}
 
@@ -752,21 +781,49 @@ class SheetsSync:
         Search for the header row in the Monitoring sheet.
         Returns (row_index, {field_name: col_index}).
         """
+        import re
         for idx, row in enumerate(all_values):
-            normalised = [c.strip().lower().replace(" ", "_") for c in row]
-            if "office" in normalised and "obligation_number" in normalised:
+            # Normalise headers for comparison
+            norm_row = [re.sub(r'[^\w\s]', '', c.strip().lower().replace("\n", " ").replace(" ", "_")) for c in row]
+            
+            if "office" in norm_row and "particulars" in norm_row:
                 col_map = {}
-                for field in MONITORING_COLS:
-                    # Try exact match first
-                    try:
-                        col_map[field] = normalised.index(field)
-                    except ValueError:
-                        # Try the uppercase display header
-                        display = field.upper().replace("_", " ").lower().replace(" ", "_")
+                
+                # Manual override for complex headers if automatic fails
+                mapping_patterns = {
+                    "no": ["no", "no_"],
+                    "date": ["date"],
+                    "office": ["office"],
+                    "status": ["status"],
+                    "particulars": ["particulars"],
+                    "pow_title": ["program_of_works_title", "pow_title"],
+                    "pow_date_of_activity": ["program_of_works_date_of_activity", "pow_date"],
+                    "reference_code": ["referrence_code", "reference_code", "ref_code"],
+                    "ppa_allotted_budget": ["ppa_alloted_budget", "ppa_allotted_budget"],
+                    "ppa_description": ["program_project_activity_description", "ppa_description"],
+                    "accounts": ["accounts_ojbect_of_expenditure", "accounts"],
+                    "account_code": ["account_code_ojbect_of_expenditure", "account_code"],
+                    "proposed_budget": ["program_of_works_proposed_budget_earmarked", "proposed_budget"],
+                    "actual_obligation": ["actual_obligation"],
+                    "payee": ["payee"],
+                    "caf": ["caf"],
+                    "obligation_number": ["obligation_number"],
+                    "venue_food_honorarium": ["venue_food_honorarium_and_or_materials", "venue_food_honorarium"],
+                    "actual_remaining_budget": ["actual_remaining_budget"],
+                    "remarks": ["remarks"]
+                }
+
+                for field, patterns in mapping_patterns.items():
+                    for pattern in patterns:
                         try:
-                            col_map[field] = normalised.index(display)
+                            # Use exact or partial match if needed, but here we normalized norm_row
+                            col_base = re.sub(r'[^\w\s]', '', pattern.lower().replace(" ", "_"))
+                            if col_base in norm_row:
+                                col_map[field] = norm_row.index(col_base)
+                                break
                         except ValueError:
                             pass
+                
                 return idx, col_map
         return None, {}
 
