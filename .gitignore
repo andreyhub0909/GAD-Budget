@@ -4,4 +4,3 @@ __pycache__/
 gad_budget.db
 *.log
 credentials.json
-.env
